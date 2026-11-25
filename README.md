@@ -40,8 +40,10 @@ that server's disk. The overview, the Gmail comparison and the deployment stack 
 
 ## Features
 
-- Gmail layout: left navigation with counters and folders, conversation list with virtualisation
-  (5000 threads), selection, hover actions, pending-sync icons, sync and offline banners.
+- Gmail layout: left navigation with counters and folders, conversation list paged as in Gmail
+  (50 conversations a page, "1–50 of 5,000" with Newer / Older; the page is kept in the URL as
+  `?page=`, so a thread returns to it), selection, hover actions, pending-sync icons, sync and
+  offline banners.
 - Thread view: sanitised HTML in a sandboxed iframe without scripts, remote images blocked until
   allowed, attachments with thumbnails, bodies loaded on demand.
 - Instant actions with **Undo** (archive, trash, spam, read/unread, star, labels, move).
@@ -508,7 +510,7 @@ Measurements are printed as `[measure]` lines. In CI the `e2e` job runs on deman
 | `reply.e2e.ts`, `archive.e2e.ts`, `undo-send.e2e.ts`, `drafts.e2e.ts` | reply delivered with `In-Reply-To`/`References`; archive and its undo; undo send; drafts in the server's Drafts folder                                                                                                                   |
 | `draft-marker.e2e.ts`                                                 | a started reply shows a red `Draft` on its row until it is discarded; the favicon carries the unread badge                                                                                                                               |
 | `offline.e2e.ts`                                                      | the mail server going offline (stops and starts the `mailserver` container)                                                                                                                                                              |
-| `large-list.e2e.ts`                                                   | a 5000-thread list without long tasks                                                                                                                                                                                                    |
+| `large-list.e2e.ts`                                                   | a 5000-thread list paged by 50 (Older / Newer, a thread returns to its page) without long tasks                                                                                                                                          |
 | `xss.e2e.ts`, `a11y.e2e.ts`, `shortcuts.e2e.ts`                       | hostile HTML, axe (`@axe-core/playwright`), keyboard shortcuts                                                                                                                                                                           |
 | `search.e2e.ts`                                                       | `from:`, `has:attachment`, `is:unread`, `subject:`, words, `-word`, `OR`, `label:` on mail seeded over IMAP; history and contact suggestions, chips, the advanced search, `422` for a stray `)`, the indexing banner when shown          |
 | `snooze.e2e.ts`                                                       | snooze "in a minute": in `Snoozed` on the server and not in INBOX, back in INBOX without `\Seen` within 90 s and on top of the list (`@slow`); undo, the Snoozed view and wake now                                                       |
