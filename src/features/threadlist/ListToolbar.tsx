@@ -14,7 +14,11 @@ type Props = {
   rows: Thread[];
   selection: ReadonlySet<string>;
   actions: ThreadAction[];
-  total: number;
+  /** Rows of the page shown and the size of the whole list; null while there are none. */
+  range: { from: number; to: number; total: number } | null;
+  /** The previous / next page; undefined on the first / last page (the arrow is disabled). */
+  onNewer?: () => void;
+  onOlder?: () => void;
   refreshing: boolean;
   onSelect: (kind: SelectKind) => void;
   onAction: (action: ThreadAction, ids: string[], add?: string[], remove?: string[]) => void;
@@ -27,7 +31,7 @@ type Props = {
   onPopoverChange?: (popover: "labels" | "move" | null) => void;
 };
 
-/** Selection, actions for the selected threads, refresh and range (plan 6.3). */
+/** Selection, actions for the selected threads, refresh, range and pages (plan 6.3, Gmail). */
 export function ListToolbar(p: Props) {
   const selected = p.rows.filter((r) => p.selection.has(r.id));
   const ids = selected.map((r) => r.id);
@@ -84,12 +88,24 @@ export function ListToolbar(p: Props) {
           />
         </>
       )}
-      <div className="ml-auto flex items-center gap-1">
-        {p.rows.length > 0 && (
-          <span className="pr-2 text-xs text-ink-muted">
-            {t.range(1, p.rows.length, Math.max(p.total, p.rows.length))}
+      <div className="ml-auto flex items-center">
+        {p.range && (
+          <span className="px-2 text-xs text-ink-muted tabular-nums">
+            {t.range(p.range.from, p.range.to, p.range.total)}
           </span>
         )}
+        <IconButton
+          icon="chevronLeft"
+          label={t.newerPage}
+          onClick={p.onNewer}
+          disabled={!p.onNewer}
+        />
+        <IconButton
+          icon="chevronRight"
+          label={t.olderPage}
+          onClick={p.onOlder}
+          disabled={!p.onOlder}
+        />
         <ReadingPaneMenu />
       </div>
     </div>

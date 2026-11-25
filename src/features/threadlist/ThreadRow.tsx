@@ -17,9 +17,8 @@ import { ACTION_META } from "./actionMeta";
 
 type Props = {
   thread: Thread;
+  /** Position of the row in the whole list (0-based; aria-rowindex across pages). */
   index: number;
-  /** Offset of the row in the virtual list (px); a number, so that memo holds while scrolling. */
-  start: number;
   selected: boolean;
   focused: boolean;
   labels: Label[];
@@ -83,7 +82,6 @@ export const ThreadRow = memo(function ThreadRow(p: Props) {
       aria-label={rowLabel(th, unread, namesText, date)}
       tabIndex={p.focused ? 0 : -1}
       data-thread-id={th.id}
-      style={{ transform: `translateY(${p.start}px)` }}
       onClick={() => p.onOpen(th.id)}
       onContextMenu={(e) => {
         // Only the rows replace the browser menu.
@@ -100,7 +98,7 @@ export const ThreadRow = memo(function ThreadRow(p: Props) {
       onFocus={(e) => e.target === e.currentTarget && p.onFocus(th.id)}
       onMouseEnter={() => p.onHoverIntent(th.id)}
       onMouseLeave={p.onHoverEnd}
-      className={`group absolute top-0 left-0 flex h-[var(--row-h)] w-full cursor-pointer items-center gap-2 border-b border-line px-[var(--row-px)] hover:z-10 hover:shadow-[inset_1px_0_0_var(--color-row-edge),inset_-1px_0_0_var(--color-row-edge),0_1px_2px_0_var(--color-row-shadow)] focus-visible:z-10 ${
+      className={`group relative flex h-[var(--row-h)] w-full cursor-pointer items-center gap-2 border-b border-line px-[var(--row-px)] hover:z-10 hover:shadow-[inset_1px_0_0_var(--color-row-edge),inset_-1px_0_0_var(--color-row-edge),0_1px_2px_0_var(--color-row-shadow)] focus-visible:z-10 ${
         p.selected ? "bg-row-selected" : unread ? "bg-panel" : "bg-row-read"
       } ${p.focused ? "shadow-[inset_4px_0_0_var(--color-primary)]" : ""}`}
     >

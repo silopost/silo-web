@@ -1,5 +1,6 @@
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 import { keys, type ListFilter } from "../keys";
+import { PAGE_SIZE } from "../queries/threads";
 import type { Label, Thread, ThreadDetail, ThreadPage } from "../types";
 
 export type ThreadLists = InfiniteData<ThreadPage, string | undefined>;
@@ -178,4 +179,20 @@ export function neighbourInList(
   const rows = data?.pages.flatMap((p) => p.threads ?? []) ?? [];
   const i = rows.findIndex((t) => t.id === id);
   return i < 0 ? undefined : rows[i + step]?.id;
+}
+
+/**
+ * Page (1-based, PAGE_SIZE rows each) of a thread in a cached list, so that opening a thread
+ * (from a row, newer / older, undo) keeps the list on the page that shows it.
+ */
+export function pageInList(
+  qc: QueryClient,
+  accountId: string,
+  filter: ListFilter,
+  id: string,
+): number | undefined {
+  const data = qc.getQueryData<ThreadLists>(keys.threads(accountId, filter));
+  const rows = data?.pages.flatMap((p) => p.threads ?? []) ?? [];
+  const i = rows.findIndex((t) => t.id === id);
+  return i < 0 ? undefined : Math.floor(i / PAGE_SIZE) + 1;
 }

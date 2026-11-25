@@ -11,6 +11,7 @@ export const Route = createFileRoute("/_app/u/$account/$label/$threadId")({
 
 function LabelThread() {
   const { account, label, threadId } = Route.useParams();
+  const { page = 1 } = Route.useSearch();
   const active = useActiveAccount();
   const labels = useLabels(active?.id);
   const resolved = resolveLabelSlug(label);
@@ -26,6 +27,7 @@ function LabelThread() {
     active?.id ?? "",
     { labelId },
     viewName(label, labels),
+    page,
   );
   return <ThreadView key={threadId} ctx={ctx} threadId={threadId} />;
 }

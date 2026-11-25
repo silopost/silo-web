@@ -3,9 +3,6 @@ import { persist } from "zustand/middleware";
 
 export type Density = "default" | "comfortable" | "compact";
 
-/** Row height per density (plan 6.3); the virtualiser uses the same values as the CSS. */
-export const ROW_HEIGHT: Record<Density, number> = { default: 40, comfortable: 40, compact: 32 };
-
 /** Reading pane of the thread lists (Gmail "Reading pane"): none, list | thread, list / thread. */
 export type ReadingPane = "none" | "vertical" | "horizontal";
 export const READING_PANES: ReadingPane[] = ["none", "vertical", "horizontal"];

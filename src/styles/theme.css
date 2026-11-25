@@ -231,7 +231,7 @@
   --paper-pad: 16px;
 }
 
-/* Density (plan 6.3): <html data-density>; ThreadList uses the same row heights (state/ui.ts). */
+/* Density (plan 6.3): <html data-density>. */
 :root,
 :root[data-density="default"] {
   --row-h: 40px;

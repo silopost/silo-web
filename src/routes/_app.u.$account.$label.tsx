@@ -3,11 +3,14 @@ import { useLabels } from "../api/queries/labels";
 import { useAccounts, useActiveAccount } from "../features/account";
 import { SplitPane } from "../features/layout/SplitPane";
 import { ThreadList } from "../features/threadlist/ThreadList";
+import { validatePageSearch } from "../features/threadlist/listContext";
 import { useLabelListContext } from "../features/threadlist/routeContext";
 import { t } from "../lib/i18n";
 import { resolveLabelSlug, viewName } from "../lib/labels";
 
 export const Route = createFileRoute("/_app/u/$account/$label")({
+  // ?page=<n> of the list (Gmail pagination), kept while a thread of that page is open.
+  validateSearch: validatePageSearch,
   component: LabelView,
 });
 
@@ -17,6 +20,7 @@ export const Route = createFileRoute("/_app/u/$account/$label")({
  */
 function LabelView() {
   const { account, label } = Route.useParams();
+  const { page = 1 } = Route.useSearch();
   const { threadId } = useParams({ strict: false }) as { threadId?: string };
   const active = useActiveAccount();
   const hasAccounts = useAccounts().length > 0;
@@ -34,6 +38,7 @@ function LabelView() {
     active?.id ?? "",
     { labelId },
     viewName(label, labels),
+    page,
   );
 
   if (!hasAccounts) return <NoAccounts account={account} />;

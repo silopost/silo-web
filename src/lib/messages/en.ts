@@ -165,6 +165,9 @@ export const en = {
   selectUnstarred: "Unstarred",
   selectThread: "Select conversation",
   refresh: "Refresh",
+  /** Pagination of the list (Gmail toolbar): the previous / next page of 50 conversations. */
+  newerPage: "Newer",
+  olderPage: "Older",
   range: (from: number, to: number, total: number) => `${num(from)}–${num(to)} of ${num(total)}`,
   emptyList: "No conversations in this view.",
   emptySearch: "No messages matched your search.",

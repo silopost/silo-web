@@ -10,8 +10,8 @@ export const Route = createFileRoute("/_app/u/$account/search/$threadId")({
 
 function SearchThread() {
   const { account, threadId } = Route.useParams();
-  const { q } = Route.useSearch();
+  const { q, page = 1 } = Route.useSearch();
   const active = useActiveAccount();
-  const ctx = useSearchListContext(account, active?.id ?? "", q, t.searchResults(q));
+  const ctx = useSearchListContext(account, active?.id ?? "", q, t.searchResults(q), page);
   return <ThreadView key={threadId} ctx={ctx} threadId={threadId} />;
 }

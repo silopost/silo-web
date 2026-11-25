@@ -1,15 +1,14 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isApiError } from "../../api/errors";
 import { snoozeThreads, wakeThread } from "../../api/mutations/snooze";
 import type { ThreadAction } from "../../api/mutations/threads";
 import { useLabels } from "../../api/queries/labels";
-import { threadQuery, threadsQuery } from "../../api/queries/threads";
+import { PAGE_SIZE, threadQuery, threadsQuery } from "../../api/queries/threads";
 import type { Thread } from "../../api/types";
 import { t } from "../../lib/i18n";
 import { useShortcutHandlers } from "../../shortcuts/useShortcuts";
-import { ROW_HEIGHT, usePrefs, useUi } from "../../state/ui";
+import { useUi } from "../../state/ui";
 import { undoSend } from "../compose/session";
 import { SearchHeader } from "../search/SearchHeader";
 import { SnoozeMenu } from "../snooze/PresetTimeMenu";
@@ -25,7 +24,6 @@ import { ThreadRow } from "./ThreadRow";
 import { useThreadCommands } from "./useThreadCommands";
 
 const PREFETCH_DELAY_MS = 150;
-const LOAD_MORE_THRESHOLD = 10;
 const empty: Thread[] = [];
 
 type Rect = { left: number; top: number; width: number; height: number };
@@ -34,7 +32,12 @@ const rectOf = (el: Element): Rect => {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 
-/** ThreadList (plan 6.3): infinite keyset query, virtual rows, selection, actions, keyboard. */
+/**
+ * ThreadList (plan 6.3): one page of PAGE_SIZE conversations at a time, as in Gmail, with
+ * selection, actions and keyboard. The infinite keyset query is the cache of the pages loaded so
+ * far (the cursor only goes forward): a page is a slice of its rows, so SSE events and optimistic
+ * updates keep working, and a page refills from the next rows when one leaves it.
+ */
 export function ThreadList({ ctx }: { ctx: ListContext }) {
   const qc = useQueryClient();
   const list = useInfiniteQuery(threadsQuery(ctx.accountId, ctx.filter));
@@ -42,15 +45,19 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
     () => list.data?.pages.flatMap((p) => p.threads ?? []) ?? empty,
     [list.data],
   );
-  const total = list.data?.pages[0]?.resultSizeEstimate ?? rows.length;
+  const total = Math.max(list.data?.pages[0]?.resultSizeEstimate ?? 0, rows.length);
+  const page = ctx.page;
+  const first = (page - 1) * PAGE_SIZE;
+  const pageRows = useMemo(() => rows.slice(first, first + PAGE_SIZE), [rows, first]);
   const labels = useLabels(ctx.accountId);
-  const density = usePrefs((s) => s.density);
   const selection = useUi((s) => s.selection);
   const focusedId = useUi((s) => s.focusedThreadId);
-  const { setSelection, toggleSelected, setFocused } = useUi.getState();
+  const setSelection = useUi((s) => s.setSelection);
+  const toggleSelected = useUi((s) => s.toggleSelected);
+  const setFocused = useUi((s) => s.setFocused);
   const resync = useResync();
   const { run, dialog } = useThreadCommands(ctx.accountId);
-  // Stable props keep the memoised rows from re-rendering on every scroll event.
+  // Stable props keep the memoised rows from re-rendering with the list.
   const actions = useMemo(() => actionsForView(ctx.filter), [ctx.filter]);
   const snoozable = canSnoozeView(ctx.filter);
   const firstPage = list.data?.pages[0];
@@ -63,28 +70,34 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
   }, [listKey]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  // The component is not compiled by React Compiler; the virtualiser re-renders it as needed.
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT[density],
-    overscan: 10,
-    getItemKey: (i) => rows[i]?.id ?? i,
-  });
-  useEffect(() => virtualizer.measure(), [density, virtualizer]);
-
-  const items = virtualizer.getVirtualItems();
-  const lastIndex = items[items.length - 1]?.index ?? -1;
+  // The page needs rows that are not loaded yet: a page opened from the URL (the pages before it
+  // load one by one), "Older", or rows that left the page (archive) and the next ones refill it.
+  // Not while a refetch runs: fetchNextPage would cancel it.
+  const missing = rows.length < first + PAGE_SIZE;
+  const { hasNextPage, isFetching, fetchNextPage } = list;
+  // The number of rows is a dependency too: each loaded page asks for the next one.
   useEffect(() => {
-    if (
-      lastIndex >= rows.length - LOAD_MORE_THRESHOLD &&
-      list.hasNextPage &&
-      !list.isFetchingNextPage
-    ) {
-      void list.fetchNextPage();
-    }
-  }, [lastIndex, rows.length, list]);
+    if (missing && hasNextPage && !isFetching) void fetchNextPage();
+  }, [missing, hasNextPage, isFetching, fetchNextPage, rows.length]);
+  // Past the end (the last rows left, or a stale ?page=): back to the last page there is.
+  const lastPage = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pastEnd = list.isSuccess && !hasNextPage && !isFetching && page > lastPage;
+  useEffect(() => {
+    if (pastEnd) ctx.setPage(lastPage, { replace: true });
+  }, [pastEnd, lastPage, ctx]);
+
+  // Another page starts at its top with no selection, the cursor on its first row (Gmail).
+  const shownPage = useRef(page);
+  useEffect(() => {
+    if (shownPage.current === page) return;
+    shownPage.current = page;
+    scrollRef.current?.scrollTo({ top: 0 });
+    const ui = useUi.getState();
+    ui.setSelection([]);
+    ui.setFocused(null);
+  }, [page]);
+  const hasNewer = page > 1;
+  const hasOlder = rows.length > first + PAGE_SIZE || !!hasNextPage;
 
   // Prefetch the thread after the pointer rests on a row for 150 ms (plan 6.4).
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -101,23 +114,18 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
   const onHoverEnd = useCallback(() => clearTimeout(hoverTimer.current), []);
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
-  const focusRow = useCallback(
-    (index: number) => {
-      const row = rows[index];
-      if (!row) return;
-      setFocused(row.id);
-      virtualizer.scrollToIndex(index);
-      requestAnimationFrame(() =>
-        scrollRef.current?.querySelector<HTMLElement>(`[data-thread-id="${row.id}"]`)?.focus(),
-      );
-    },
-    [rows, setFocused, virtualizer],
-  );
+  const focusRow = (index: number) => {
+    const row = pageRows[index];
+    if (!row) return;
+    setFocused(row.id);
+    scrollRef.current?.querySelector<HTMLElement>(`[data-thread-id="${row.id}"]`)?.focus();
+  };
 
-  const focusedIndex = rows.findIndex((r) => r.id === focusedId);
+  // The cursor, the selection and the commands stay within the page shown.
+  const focusedIndex = pageRows.findIndex((r) => r.id === focusedId);
   const targetIds = () => {
-    if (selection.size > 0) return rows.filter((r) => selection.has(r.id)).map((r) => r.id);
-    return focusedIndex >= 0 ? [rows[focusedIndex]!.id] : [];
+    if (selection.size > 0) return pageRows.filter((r) => selection.has(r.id)).map((r) => r.id);
+    return focusedIndex >= 0 ? [pageRows[focusedIndex]!.id] : [];
   };
 
   const onAction = useCallback(
@@ -157,7 +165,7 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
     const ids = snooze.ids;
     // The cursor moves on when its row leaves the list, as with archive.
     if (ids.length === 1 && ids[0] === focusedId && ctx.filter.labelId !== "SNOOZED") {
-      setFocused(rows[focusedIndex + 1]?.id ?? rows[focusedIndex - 1]?.id ?? null);
+      setFocused(pageRows[focusedIndex + 1]?.id ?? pageRows[focusedIndex - 1]?.id ?? null);
     }
     void snoozeThreads(qc, { accountId: ctx.accountId, ids, until });
     if (ids.length > 1) setSelection([]);
@@ -170,25 +178,28 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
     y: number;
     fromSelection: boolean;
   } | null>(null);
-  // Set when a pick opens another popup, which then takes the focus instead of the row.
-  const menuHandoff = useRef(false);
   const menuRow = useRef<string | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const onRowContextMenu = useCallback(
     (id: string, x: number, y: number) => {
       const sel = useUi.getState().selection;
       const fromSelection = sel.has(id);
-      const ids = fromSelection ? rows.filter((r) => sel.has(r.id)).map((r) => r.id) : [id];
-      menuHandoff.current = false;
+      const ids = fromSelection ? pageRows.filter((r) => sel.has(r.id)).map((r) => r.id) : [id];
       menuRow.current = id;
       setMenu({ ids, x, y, fromSelection });
     },
-    [rows],
+    [pageRows],
   );
+  // "Snooze" of the menu opens the snooze picker, which takes the focus instead of the row.
+  const snoozeFromMenu = useCallback(() => {
+    if (!menu) return;
+    setSnooze({ ids: menu.ids, rect: { left: menu.x, top: menu.y, width: 0, height: 0 } });
+    setSnoozeOpen(true);
+  }, [menu]);
   const menuItems = (): ContextMenuItem[] => {
     if (!menu) return [];
     const { ids, fromSelection } = menu;
-    const targets = rows.filter((r) => ids.includes(r.id));
+    const targets = pageRows.filter((r) => ids.includes(r.id));
     if (targets.length === 0) return [];
     const exec = (a: ThreadAction) => () => {
       if (fromSelection) onAction(a, ids);
@@ -199,10 +210,6 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
       (r) => r.unreadCount > 0 || (r.labelIds ?? []).includes("UNREAD"),
     );
     const allStarred = targets.every((r) => (r.labelIds ?? []).includes("STARRED"));
-    const handoff = (open: () => void) => () => {
-      menuHandoff.current = true;
-      open();
-    };
     const items: ContextMenuItem[] = actions.map((a) => ({ key: a, ...meta(a), run: exec(a) }));
     for (const a of [anyUnread ? "read" : "unread", allStarred ? "unstar" : "star"] as const) {
       items.push({ key: a, ...meta(a), run: exec(a) });
@@ -212,10 +219,7 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
         key: "snooze",
         icon: "schedule",
         label: t.snooze,
-        run: handoff(() => {
-          setSnooze({ ids, rect: { left: menu.x, top: menu.y, width: 0, height: 0 } });
-          setSnoozeOpen(true);
-        }),
+        run: snoozeFromMenu,
       });
     }
     // "Move to" and "Label as" are the toolbar popovers as submenus: same targets, same
@@ -270,7 +274,7 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
     });
     return items;
   };
-  const onSelect = (kind: SelectKind) => setSelection(selectIds(rows, kind));
+  const onSelect = (kind: SelectKind) => setSelection(selectIds(pageRows, kind));
   // l / v open the toolbar's popovers; without a selection they act on the cursor row.
   const [popover, setPopover] = useState<"labels" | "move" | null>(null);
   const openPopover = (which: "labels" | "move") => {
@@ -286,7 +290,7 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
     const ids = targetIds();
     // The cursor moves on when its row leaves the list.
     if (selection.size === 0 && focusedIndex >= 0 && action !== "read" && action !== "unread") {
-      setFocused(rows[focusedIndex + 1]?.id ?? rows[focusedIndex - 1]?.id ?? null);
+      setFocused(pageRows[focusedIndex + 1]?.id ?? pageRows[focusedIndex - 1]?.id ?? null);
     }
     onAction(action, ids);
   };
@@ -294,12 +298,13 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
     label: () => openPopover("labels"),
     move: () => openPopover("move"),
     // Without a cursor the first row is shown as the cursor (tab stop), so j goes to the second.
-    next: () => focusRow(Math.min(Math.max(focusedIndex, 0) + 1, rows.length - 1)),
+    // j / k stop at the ends of the page (Gmail).
+    next: () => focusRow(Math.min(Math.max(focusedIndex, 0) + 1, pageRows.length - 1)),
     prev: () => focusRow(Math.max(focusedIndex - 1, 0)),
     open: () => focusedId && ctx.openThread(focusedId),
     select: () => focusedId && toggleSelected(focusedId),
     star: () => {
-      const row = rows[focusedIndex];
+      const row = pageRows[focusedIndex];
       if (row) onAction((row.labelIds ?? []).includes("STARRED") ? "unstar" : "star", [row.id]);
     },
     archive: act("archive"),
@@ -324,7 +329,7 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
   });
 
   // The focused row is the tab stop of the grid (roving tabindex, plan 6.7).
-  const tabStop = focusedIndex >= 0 ? focusedId : rows[0]?.id;
+  const tabStop = focusedIndex >= 0 ? focusedId : pageRows[0]?.id;
 
   return (
     <section aria-label={ctx.title} className="flex min-h-0 flex-1 flex-col">
@@ -340,10 +345,20 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
         accountId={ctx.accountId}
         snoozable={snoozable}
         onSnooze={openSnooze}
-        rows={rows}
+        rows={pageRows}
         selection={selection}
         actions={actions}
-        total={total}
+        range={
+          pageRows.length > 0
+            ? {
+                from: first + 1,
+                to: first + pageRows.length,
+                total: Math.max(total, first + pageRows.length),
+              }
+            : null
+        }
+        onNewer={hasNewer ? () => ctx.setPage(page - 1) : undefined}
+        onOlder={hasOlder ? () => ctx.setPage(page + 1) : undefined}
         refreshing={resync.isPending || list.isRefetching}
         onSelect={onSelect}
         onAction={onAction}
@@ -377,23 +392,20 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
             {ctx.filter.q !== undefined ? t.emptySearch : t.emptyList}
           </p>
         )}
-        {rows.length > 0 && (
+        {pageRows.length > 0 && (
           <div
             role="grid"
             aria-label={ctx.title}
-            aria-rowcount={Math.max(total, rows.length)}
+            aria-rowcount={total}
             aria-multiselectable="true"
-            className="relative w-full"
-            style={{ height: virtualizer.getTotalSize() }}
+            className="w-full"
           >
-            {items.map((item) => {
-              const row = rows[item.index]!;
+            {pageRows.map((row, i) => {
               return (
                 <ThreadRow
                   key={row.id}
                   thread={row}
-                  index={item.index}
-                  start={item.start}
+                  index={first + i}
                   selected={selection.has(row.id)}
                   focused={row.id === tabStop}
                   labels={labels}
@@ -415,7 +427,9 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
             })}
           </div>
         )}
-        {list.isFetchingNextPage && <p className="p-3 text-center text-ink-muted">{t.loading}</p>}
+        {list.isFetchingNextPage && missing && (
+          <p className="p-3 text-center text-ink-muted">{t.loading}</p>
+        )}
       </div>
       {dialog}
       <RowContextMenu
@@ -424,7 +438,7 @@ export function ThreadList({ ctx }: { ctx: ListContext }) {
         onClose={closeMenu}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          if (menuHandoff.current) return;
+          if (snoozeOpen) return;
           // The keyboard cursor goes to the row that was right-clicked.
           const id = menuRow.current;
           if (!id) return;
