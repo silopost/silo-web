@@ -107,13 +107,17 @@ it("snoozes until a picked date and time, sent as RFC 3339", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Snooze until…" });
   const field = within(dialog).getByLabelText("Date and time");
   expect(field).toHaveAttribute("min");
-  fireEvent.change(field, { target: { value: "2026-12-01T09:30" } });
+  // A month ahead, computed from now: the field refuses a moment in the past.
+  const picked = new Date();
+  picked.setMonth(picked.getMonth() + 1, 15);
+  picked.setHours(9, 30, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const value = `${picked.getFullYear()}-${pad(picked.getMonth() + 1)}-${pad(picked.getDate())}T09:30`;
+  fireEvent.change(field, { target: { value } });
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
   await waitFor(() =>
-    expect(mail.state.calls.snooze).toEqual([
-      { id: "t_1", until: new Date("2026-12-01T09:30").toISOString() },
-    ]),
+    expect(mail.state.calls.snooze).toEqual([{ id: "t_1", until: picked.toISOString() }]),
   );
 });
 
