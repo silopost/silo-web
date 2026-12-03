@@ -1,15 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FRAME_SANDBOX, frameDocument, hasRemoteImages, sanitize } from "../../lib/messageHtml";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { keys } from "../../api/keys";
+import { useQuery } from "@tanstack/react-query";
 import { messageHtmlQuery } from "../../api/queries/messageHtml";
-import { usePatchSettings, useSettings } from "../../api/queries/settings";
-import type { Settings } from "../../api/types";
 import { t } from "../../lib/i18n";
+import { SandboxedHtml } from "./SandboxedHtml";
 
 /**
- * HTML of one message in a sandboxed iframe with automatic height. External images are blocked
- * unless the sender is on settings.trustedImageSenders; showing them adds the sender to the list.
+ * HTML of one message in a sandboxed iframe with automatic height (SandboxedHtml). External
+ * images are blocked unless the sender is on settings.trustedImageSenders; showing them adds the
+ * sender to the list.
  */
 export function MessageHtmlFrame({
   messageId,
@@ -22,44 +19,6 @@ export function MessageHtmlFrame({
   sender: string;
 }) {
   const html = useQuery(messageHtmlQuery(messageId));
-  const qc = useQueryClient();
-  const settings = useSettings();
-  const patchSettings = usePatchSettings();
-  const from = sender.trim().toLowerCase();
-  const trusted = from !== "" && (settings?.trustedImageSenders ?? []).includes(from);
-  const [revealed, setRevealed] = useState(false);
-  const showImages = revealed || trusted;
-  const revealImages = () => {
-    setRevealed(true);
-    if (!from || trusted) return;
-    // The PATCH replaces the whole list: start from the cache, which the optimistic update of an
-    // earlier click (another message) has already changed.
-    const list =
-      qc.getQueryData<Settings>(keys.settings)?.trustedImageSenders ??
-      settings?.trustedImageSenders ??
-      [];
-    if (!list.includes(from)) patchSettings.mutate({ trustedImageSenders: [...list, from] });
-  };
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState(0);
-
-  const body = useMemo(() => (html.data === undefined ? "" : sanitize(html.data)), [html.data]);
-  const remoteImages = useMemo(() => hasRemoteImages(body), [body]);
-  const srcDoc = useMemo(() => frameDocument(body, showImages), [body, showImages]);
-
-  const observer = useRef<ResizeObserver | null>(null);
-  const onLoad = useCallback(() => {
-    const doc = frame.current?.contentDocument;
-    if (!doc?.documentElement) return;
-    const measure = () => setHeight(doc.documentElement.scrollHeight);
-    measure();
-    observer.current?.disconnect();
-    if (typeof ResizeObserver !== "undefined") {
-      observer.current = new ResizeObserver(measure);
-      observer.current.observe(doc.documentElement);
-    }
-  }, []);
-  useEffect(() => () => observer.current?.disconnect(), []);
 
   // While a 503 is retried after Retry-After the query stays pending: one spinner for both.
   if (html.isPending) {
@@ -84,29 +43,5 @@ export function MessageHtmlFrame({
       </div>
     );
   }
-  return (
-    <div>
-      {remoteImages && !showImages && (
-        <p className="mb-2 flex items-center gap-2 text-ink-muted">
-          {t.imagesBlocked}
-          <button type="button" className="font-medium text-primary" onClick={revealImages}>
-            {t.showImages}
-          </button>
-        </p>
-      )}
-      {/* The light paper of the message (--color-paper); padded only where the panel is not
-          white (dark theme), so the default theme shows the frame edge to edge as before. */}
-      <div className="rounded-lg bg-paper p-[var(--paper-pad,0px)]">
-        <iframe
-          ref={frame}
-          title={`${t.messageBody}: ${subject}`}
-          sandbox={FRAME_SANDBOX}
-          srcDoc={srcDoc}
-          onLoad={onLoad}
-          className="block w-full border-0"
-          style={{ height: Math.max(height, 40) }}
-        />
-      </div>
-    </div>
-  );
+  return <SandboxedHtml html={html.data} title={`${t.messageBody}: ${subject}`} sender={sender} />;
 }

@@ -365,6 +365,17 @@ body {
   margin-left: 0.8ex;
   padding-left: 1ex;
 }
+/* The verbatim quote of an HTML original (features/compose/verbatimQuote.ts): one block in its
+   sandboxed frame; a click or the arrow keys select it as a whole. */
+.compose-body .verbatim-quote {
+  margin-block: 4px;
+  cursor: default;
+}
+.compose-body .ProseMirror-selectednode > .verbatim-quote {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .compose-body a {
   color: var(--color-primary);
   text-decoration: underline;

@@ -5,19 +5,24 @@ import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
   EditorContent,
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
   useEditor,
   useEditorState,
   type Editor as TiptapEditor,
+  type ReactNodeViewProps,
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { UploadInfo } from "../../api/types";
 import { IconButton } from "../../components/IconButton";
 import type { IconName } from "../../components/Icon";
 import { t } from "../../lib/i18n";
 import { inlinePreviewUrl } from "../../lib/inlineImages";
 import { sanitizePastedHtml } from "../../lib/pasteHtml";
+import { SandboxedHtml } from "../thread/SandboxedHtml";
 import { CollapsedQuote } from "./collapsedQuote";
+import { QUOTE_CLASS, VerbatimQuote, editorHtml } from "./verbatimQuote";
 
 type Props = {
   /** Id of the editable element (focus on open). */
@@ -35,6 +40,8 @@ type Props = {
   onInlineImage?: (file: File) => Promise<UploadInfo>;
   /** Hides the quote of a reply behind a "⋯" toggle until the user opens it (compose only). */
   collapseQuote?: boolean;
+  /** Sender of the quoted message, when known: its remote images follow the trusted senders. */
+  quoteSender?: string;
 };
 
 const filesOf = (list: FileList | null | undefined) => (list ? Array.from(list) : []);
@@ -76,9 +83,45 @@ const Signature = Node.create({
   ],
 });
 
+const QuoteSender = createContext("");
+
+/**
+ * A verbatim quote in the editor: the quoted HTML in the sandboxed frame of the reader, on its
+ * paper and with its image policy. A click in the frame selects the block.
+ */
+function QuoteView({ node, editor, getPos }: ReactNodeViewProps) {
+  const sender = useContext(QuoteSender);
+  const select = () => {
+    const pos = getPos();
+    if (typeof pos === "number") editor.chain().focus().setNodeSelection(pos).run();
+  };
+  return (
+    <NodeViewWrapper
+      as={node.attrs.tag === "div" ? "div" : "blockquote"}
+      className="verbatim-quote"
+      contentEditable={false}
+    >
+      <SandboxedHtml
+        html={node.attrs.html as string}
+        title={t.quotedMessage}
+        sender={sender}
+        wrapClass={QUOTE_CLASS}
+        onSelect={select}
+      />
+    </NodeViewWrapper>
+  );
+}
+
+const QuoteBlock = VerbatimQuote.extend({
+  addNodeView: () => ReactNodeViewRenderer(QuoteView),
+});
+
 let uploadKeySeq = 0;
 
-/** Rich text of the message (plan 6.1): TipTap with StarterKit, Link, Placeholder and Image. */
+/**
+ * Rich text of the message (plan 6.1): TipTap with StarterKit, Link, Placeholder and Image; the
+ * quote of an HTML original is a verbatim block (verbatimQuote.ts).
+ */
 export function Editor({
   id,
   label,
@@ -88,6 +131,7 @@ export function Editor({
   onFiles,
   onInlineImage,
   collapseQuote = false,
+  quoteSender = "",
 }: Props) {
   const callbacks = useRef({ onChange, onFiles, onInlineImage });
   useEffect(() => {
@@ -156,6 +200,7 @@ export function Editor({
       Placeholder.configure({ placeholder: t.bodyPlaceholder }),
       InlineImage.configure({ inline: false, allowBase64: false }),
       Signature,
+      QuoteBlock,
       ...(collapseQuote ? [CollapsedQuote] : []),
     ],
     content: (content as string | object | null) ?? "",
@@ -181,7 +226,7 @@ export function Editor({
         return true;
       },
     },
-    onUpdate: ({ editor: e }) => callbacks.current.onChange(e.getHTML(), e.getJSON()),
+    onUpdate: ({ editor: e }) => callbacks.current.onChange(editorHtml(e), e.getJSON()),
   });
   useEffect(() => {
     editorRef.current = editor;
@@ -197,7 +242,9 @@ export function Editor({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <EditorContent editor={editor} />
+        <QuoteSender.Provider value={quoteSender}>
+          <EditorContent editor={editor} />
+        </QuoteSender.Provider>
       </div>
       {editor && <Toolbar editor={editor} />}
     </div>

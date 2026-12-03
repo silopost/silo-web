@@ -244,6 +244,17 @@ for progress, three at a time. Sending is `POST /drafts/{id}/send` after the las
 deduplication and the send queue; the browser keeps no copy of drafts and only warns on leaving
 the page with unsaved edits.
 
+The quote of a reply or forward to an HTML message comes from the server wrapped in an element
+with the class `silo_quote` (`features/compose/verbatimQuote.ts`). TipTap's schema has no tables,
+styles or colours, so the editor keeps that quote as one opaque block instead of parsing it: the
+node holds the quoted HTML as a string, shows it in the reader's sandboxed frame
+(`features/thread/SandboxedHtml.tsx`: same sandbox, paper, automatic height and remote-image
+policy, with the sender found in the cached thread) and writes it back unchanged, through the
+editor's JSON as well as through HTML. Its inside is not editable: a click or the arrow keys
+select the block, Backspace/Delete remove it. The HTML is serialised into an inert document
+(`editorHtml`), never into the app's own. Quotes of text messages stay an editable blockquote;
+both kinds collapse behind Gmail's "⋯" (`collapsedQuote.ts`).
+
 Like Gmail, a thread row shows a red `Draft` / `Drafts (n)` (token `--color-draft`) after the senders while the thread has
 unsent drafts (`Thread.draftCount`, kept current by `thread.updated`: a reply started, discarded,
 sent or unsent, or an empty draft the server purged).

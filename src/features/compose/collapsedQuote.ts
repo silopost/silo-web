@@ -8,7 +8,8 @@ import { t } from "../../lib/i18n";
 export const collapsedQuoteKey = new PluginKey<boolean>("collapsedQuote");
 
 /**
- * The quote of a reply as the server prefills it: the last top-level blockquote, the
+ * The quote of a reply as the server prefills it: the last top-level blockquote (editable, of a
+ * text original, or the verbatim block of an HTML original), the
  * "On …, … wrote:" line right above it and the empty paragraphs after it (the editor keeps one
  * there to type below the quote). Something must stay visible above it to type in, so a quote
  * that is (almost) the whole text is not a quote to collapse.
@@ -18,16 +19,20 @@ export function quoteRange(doc: PmNode): { from: number; to: number } | null {
   let i = doc.childCount - 1;
   let from = to;
   while (i >= 0 && isEmptyParagraph(doc.child(i))) from -= doc.child(i--).nodeSize;
-  if (i < 1 || doc.child(i).type.name !== "blockquote") return null;
+  if (i < 1 || !isReplyQuote(doc.child(i))) return null;
   from -= doc.child(i--).nodeSize;
   const header = doc.child(i);
-  if (i >= 1 && header.type.name === "paragraph" && /:s*$/.test(header.textContent)) {
+  if (i >= 1 && header.type.name === "paragraph" && /:\s*$/.test(header.textContent)) {
     from -= header.nodeSize;
   }
   return { from, to };
 }
 
 const isEmptyParagraph = (n: PmNode) => n.type.name === "paragraph" && n.childCount === 0;
+
+/** The quote of a reply: a blockquote, or a verbatim quote (verbatimQuote.ts) of a reply. */
+const isReplyQuote = (n: PmNode) =>
+  n.type.name === "blockquote" || (n.type.name === "verbatimQuote" && n.attrs.tag !== "div");
 
 function toggleButton(onOpen: () => void): HTMLElement {
   const b = document.createElement("button");
@@ -49,8 +54,9 @@ function toggleButton(onOpen: () => void): HTMLElement {
 /**
  * Gmail's "⋯" of a reply: the quote stays in the document (saved, sent, reloaded with the draft)
  * but is hidden behind a toggle until the user opens it; then it is edited like the rest of the
- * text. The toggle and the hiding are decorations, never part of the HTML. Moving the caret into
- * the quote (arrow keys) opens it too.
+ * text (a verbatim quote is only selected and deleted as a whole). The toggle and the hiding are
+ * decorations, never part of the HTML. Moving the caret or the selection into the quote (arrow
+ * keys) opens it too.
  */
 export const CollapsedQuote = Extension.create({
   name: "collapsedQuote",

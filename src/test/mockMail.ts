@@ -166,6 +166,8 @@ export function createMockMail() {
     messageAttachments: null as MessageAttachment[] | null,
     /** Fields of the next draft created with mode forward (attachments, warnings). */
     forwardExtra: {} as Partial<Draft>,
+    /** Fields of the next drafts created with mode reply or replyAll (a verbatim quote). */
+    replyExtra: {} as Partial<Draft>,
     /** Problem answered by PATCH /settings, per field. */
     settingsProblem: {} as Record<string, FakeProblem>,
     /** Problem answered by PATCH /labels/{id} when the body has a parentId. */
@@ -424,7 +426,7 @@ export function createMockMail() {
       d.to = forward ? [] : [{ name: "Nadawca 2", email: "osoba@firma.pl" }];
       d.cc = body.mode === "replyAll" ? [{ name: "Inna Osoba", email: "inna@firma.pl" }] : [];
       d.bodyHtml = "<p></p><blockquote><p>Cytowana treść</p></blockquote>";
-      if (forward) Object.assign(d, state.forwardExtra);
+      Object.assign(d, forward ? state.forwardExtra : state.replyExtra);
       for (const a of d.attachments ?? []) state.uploads.set(a.id, a);
     }
     state.drafts.set(d.id, d);

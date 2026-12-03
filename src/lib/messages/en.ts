@@ -321,6 +321,7 @@ export const en = {
   saveAndClose: "Save & close",
   openInWindow: "Open in a window",
   showTrimmedContent: "Show trimmed content",
+  quotedMessage: "Quoted message",
   discardDraft: "Discard draft",
   send: "Send",
   sending: "Sending…",

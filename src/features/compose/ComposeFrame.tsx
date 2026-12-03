@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   useEffect,
   useRef,
@@ -8,8 +8,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { keys } from "../../api/keys";
 import { metaQuery } from "../../api/queries/meta";
-import type { SnoozePreset } from "../../api/types";
+import type { Draft, SnoozePreset, ThreadDetail } from "../../api/types";
 import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { t } from "../../lib/i18n";
@@ -53,6 +54,21 @@ function Bar({
 const sendPresetLabel = (preset: SnoozePreset) => t.sendPresets[preset.key];
 
 /** Esc in the editor closes the window too (ProseMirror marks the key as handled). */
+/**
+ * Address of the sender of the message a reply or forward quotes, when a thread in the cache has
+ * it (the thread the reply was started from): remote images of the quote then follow the trusted
+ * senders like the message itself. "" when unknown: they stay hidden until shown.
+ */
+function quotedSender(qc: QueryClient, draftId: string): string {
+  const id = qc.getQueryData<Draft>(keys.draft(draftId))?.inReplyToMessageId;
+  if (!id) return "";
+  for (const [, thread] of qc.getQueriesData<ThreadDetail>({ queryKey: ["thread"] })) {
+    const m = thread?.messages?.find((x) => x.id === id);
+    if (m) return m.from.email ?? "";
+  }
+  return "";
+}
+
 const isEditor = (target: EventTarget) => target instanceof HTMLElement && target.isContentEditable;
 
 type Props = {
@@ -316,6 +332,7 @@ export function ComposeFrame({
                 content={form.bodyJson ?? form.bodyHtml}
                 loadSeq={state.loadSeq}
                 collapseQuote
+                quoteSender={loaded ? quotedSender(qc, session.id) : ""}
                 onChange={(bodyHtml, bodyJson) => session.edit(() => ({ bodyHtml, bodyJson }))}
                 onFiles={(files) => session.addFiles(files)}
                 onInlineImage={(file) => session.uploadInline(file)}

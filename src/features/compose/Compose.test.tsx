@@ -164,6 +164,38 @@ it("a reply hides the quote behind ⋯, opens it on click and always sends it", 
   expect(within(again).queryByRole("button", { name: "Show trimmed content" })).toBeNull();
 });
 
+it("shows the quote of an HTML original as is, in a frame, and sends it unchanged", async () => {
+  const { mail, user } = setup("/u/0/inbox/t_2");
+  const original =
+    "<style>.silo_quote td{font-family:Arial}</style>" +
+    '<table style="background:#f4f4f4"><tbody><tr><td style="color:#333">Order <b>#12</b></td>' +
+    '<td><img src="https://shop.example/logo.png"></td></tr></tbody></table>';
+  const quote = `<blockquote class="silo_quote" style="margin:0 0 0 .8ex">${original}</blockquote>`;
+  mail.state.replyExtra = { bodyHtml: `<p></p><p>On Mon, 2 Nov 2026, Ann wrote:</p>${quote}` };
+  await screen.findByRole("heading", { name: "Temat 2" });
+  await user.keyboard("r");
+  const win = await screen.findByRole("region", { name: "Re: Temat 2" });
+  const frame = await within(win).findByTitle("Quoted message");
+  // The sandbox of the reader: no scripts, remote images blocked until shown.
+  expect(frame).toHaveAttribute("sandbox", expect.not.stringContaining("allow-scripts"));
+  expect(frame.getAttribute("srcdoc")).toContain(`<div class="silo_quote">${original}</div>`);
+  expect(frame.getAttribute("srcdoc")).toContain("img-src 'self' data:;");
+  expect(within(win).getByText("External images are hidden.")).toBeInTheDocument();
+  // Nothing of the quote is part of the editor's own DOM.
+  const body = within(win).getByRole("textbox", { name: "Message body" });
+  expect(body.querySelector("table, img")).toBeNull();
+  // Collapsed behind ⋯ like any reply quote.
+  expect(frame.closest(".quote-collapsed")).not.toBeNull();
+  await user.click(within(win).getByRole("button", { name: "Show trimmed content" }));
+  expect(frame.closest(".quote-collapsed")).toBeNull();
+
+  await user.click(within(win).getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("Message sent")).toBeInTheDocument();
+  const sent = mail.state.calls.putDraft.at(-1)!.bodyHtml ?? "";
+  expect(sent).toContain(quote);
+  expect(sent).not.toContain("srcdoc");
+});
+
 it("sends no colours of the dark theme to the recipients", async () => {
   setTheme("dark");
   const { mail, user } = setup("/u/0/inbox/t_2");

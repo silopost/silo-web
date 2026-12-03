@@ -326,6 +326,7 @@ export const pl: Messages = {
   saveAndClose: "Zapisz i zamknij",
   openInWindow: "Otwórz w oknie",
   showTrimmedContent: "Pokaż przyciętą treść",
+  quotedMessage: "Cytowana wiadomość",
   discardDraft: "Odrzuć wersję roboczą",
   send: "Wyślij",
   sending: "Wysyłanie…",
