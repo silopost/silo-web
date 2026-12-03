@@ -74,6 +74,26 @@ describe("sanitize", () => {
     expect(out).toContain('target="_blank"');
     expect(out).toContain('rel="noopener noreferrer"');
   });
+
+  it("keeps a style sheet at the very start, after whitespace and in the middle", () => {
+    const css = ".btn{color:red}";
+    expect(sanitize(`<style>${css}</style><p class="btn">x</p>`)).toBe(
+      `<style>${css}</style><p class="btn">x</p>`,
+    );
+    const spaced = sanitize(`\n  <style>${css}</style>\n<p>x</p>`);
+    expect(spaced).toContain(`<style>${css}</style>`);
+    expect(spaced).toContain("<p>x</p>");
+    const middle = sanitize(`<p>a</p><style>${css}</style><p>b</p>`);
+    expect(middle).toBe(`<p>a</p><style>${css}</style><p>b</p>`);
+  });
+
+  it("still removes embedded and active elements next to a leading style sheet", () => {
+    const out = sanitize(
+      "<style>p{color:red}</style><script>1</script><iframe src=x></iframe><object></object><embed><form><input></form><button>b</button><base href=x><meta charset=x><link rel=stylesheet href=x><p>ok</p>",
+    );
+    // A removed element keeps its text (the button's "b"), as before.
+    expect(out).toBe("<style>p{color:red}</style>b<p>ok</p>");
+  });
 });
 
 describe("addresses", () => {

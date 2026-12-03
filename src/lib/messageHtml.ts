@@ -33,6 +33,8 @@ export function sanitize(html: string): string {
       "link",
     ],
     ALLOW_UNKNOWN_PROTOCOLS: false,
+    // Without it a <style> at the very start of the HTML lands in <head> and is dropped.
+    FORCE_BODY: true,
   });
 }
 
